@@ -1,0 +1,561 @@
+{
+  "name": "AI Resume Analyzer Agent",
+  "nodes": [
+    {
+      "id": "dd7a988e-7570-4dad-828b-bcc5f186a203",
+      "name": "Telegram Trigger",
+      "type": "n8n-nodes-base.telegramTrigger",
+      "typeVersion": 1.5,
+      "position": [
+        0,
+        384
+      ],
+      "parameters": {
+        "updates": [
+          "message"
+        ],
+        "additionalFields": {}
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "xUdTzosfSmA3HAI6",
+          "name": "Telegram account"
+        }
+      },
+      "webhookId": "15da2a46-c23a-42f3-80f2-c45770fb8831"
+    },
+    {
+      "id": "688913a2-2bef-4f27-ad9d-8c4b373d6d94",
+      "name": "Parse User Message",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        384
+      ],
+      "parameters": {
+        "jsCode": "\nconst msg = $input.first().json;\nconst text = (msg.message && msg.message.text) ? msg.message.text : '';\nconst chatId = (msg.message && msg.message.chat) ? msg.message.chat.id : '';\n\n// Extract the \"Resume Link:\" section (everything up to \"Job Description:\")\nlet resumeUrl = '';\nconst linkMatch = text.match(/Resume Link:\\s*([\\s\\S]*?)(?:\\n\\s*Job Description:|$)/i);\nif (linkMatch) resumeUrl = linkMatch[1].trim();\n\n// Extract the \"Job Description:\" section (rest of the message)\nlet jobDescription = '';\nconst jdMatch = text.match(/Job Description:\\s*([\\s\\S]*)$/i);\nif (jdMatch) jobDescription = jdMatch[1].trim();\n\n// Isolate an actual URL if extra text is present on the link line\nconst urlInLine = resumeUrl.match(/https?:\\/\\/\\S+/);\nif (urlInLine) resumeUrl = urlInLine[0];\n\n// Extract the Google Docs document ID from the URL\nlet documentId = '';\nconst idMatch = resumeUrl.match(/\\/document\\/d\\/([a-zA-Z0-9_-]+)/);\nif (idMatch) documentId = idMatch[1];\n\nlet valid = true;\nlet errorMessage = '';\nif (!resumeUrl || !documentId) {\n  valid = false;\n  errorMessage = 'Invalid or missing Google Docs resume link. Please send your message in this format:\\n\\nResume Link:\\nyour Google Docs URL\\n\\nJob Description:\\nyour job description text';\n} else if (!jobDescription) {\n  valid = false;\n  errorMessage = 'Missing Job Description. Please include a \"Job Description:\" section in your message.';\n}\n\nreturn [{ json: { valid, errorMessage, resumeUrl, documentId, jobDescription, chatId } }];\n"
+      }
+    },
+    {
+      "id": "a5f5ee04-9d25-4690-a312-b0430bfbb772",
+      "name": "Input Valid?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        448,
+        384
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "valid",
+              "leftValue": "={{ $json.valid }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "47c67504-0833-45f1-a1f3-c56233b665fd",
+      "name": "Send Input Error",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        672,
+        288
+      ],
+      "parameters": {
+        "chatId": "={{ $('Parse User Message').item.json.chatId }}",
+        "text": "={{ $('Parse User Message').item.json.errorMessage }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "xUdTzosfSmA3HAI6",
+          "name": "Telegram account"
+        }
+      },
+      "webhookId": "2cd0f2d3-62af-43d1-a6ab-d803af9cf3ac"
+    },
+    {
+      "id": "928c63d5-9e65-4736-8824-5ab85d517faf",
+      "name": "Get Resume Content",
+      "type": "n8n-nodes-base.googleDocs",
+      "typeVersion": 2,
+      "position": [
+        672,
+        480
+      ],
+      "parameters": {
+        "operation": "get",
+        "documentURL": "={{ $json.documentId }}"
+      },
+      "credentials": {
+        "googleDocsOAuth2Api": {
+          "id": "WlJw6NFRuJoBCvX9",
+          "name": "Google Docs account"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "df25acbe-4590-4681-92f3-ce26f30e9f80",
+      "name": "Resume Has Content?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        896,
+        384
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "content",
+              "leftValue": "={{ $json.content }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "eb8217e4-965d-4a2d-8c94-98d82bcf3740",
+      "name": "Gemini Resume Analyzer",
+      "type": "@n8n/n8n-nodes-langchain.googleGemini",
+      "typeVersion": 1.2,
+      "position": [
+        1040,
+        224
+      ],
+      "parameters": {
+        "modelId": {
+          "__rl": true,
+          "value": "models/gemini-flash-latest",
+          "mode": "list",
+          "cachedResultName": "models/gemini-flash-latest"
+        },
+        "messages": {
+          "values": [
+            {
+              "content": "=Resume:\n{{ $json.content }}\n\nJob Description:\n{{ $('Parse User Message').item.json.jobDescription }}"
+            }
+          ]
+        },
+        "jsonOutput": true,
+        "builtInTools": {},
+        "options": {
+          "systemMessage": "You are an expert ATS Resume Analyzer and Technical Recruiter.\n\nAnalyze the candidate resume against the given job description. Cover: ATS compatibility, overall summary, matching skills, missing skills, missing keywords, experience & project evaluation, education relevance, strengths, weaknesses, improvement suggestions and a recommended learning roadmap.\n\nExtract the candidate's email address and name directly from the resume text.\n\nReturn ONLY a valid JSON object (no markdown, no code fences) with EXACTLY these keys:\n{\n  \"candidate_name\": string,\n  \"candidate_email\": string,        // the candidate's email extracted from the resume, empty string if none found\n  \"role_specialization\": string,    // the target role from the job description\n  \"tech_score\": number,             // Relevant Tech Experience, out of 30\n  \"tech_evidence\": string,\n  \"content_score\": number,          // Content Curation Experience, out of 30\n  \"content_evidence\": string,\n  \"project_score\": number,          // Project Building, out of 20\n  \"project_evidence\": string,\n  \"team_score\": number,             // Team Leading Experience, out of 20\n  \"team_evidence\": string,\n  \"total_score\": number,            // ATS compatibility score out of 100 (sum of the four scores)\n  \"recommendation\": string,         // e.g. \"Strongly Recommended\", \"Recommended\", \"Consider\", \"Not Recommended\"\n  \"objective_remarks\": string,      // overall resume summary + experience/project/education evaluation\n  \"strengths\": [string, string, string],  // top 3 resume strengths\n  \"gaps\": [string, string, string],        // top 3 gaps / weaknesses (missing skills)\n  \"missing\": [string, string, string]      // top 3 missing keywords / unclear information + improvement + learning roadmap hints\n}\n\nAlways return exactly 3 items in each array. If information is missing, use an empty string for candidate_email and best-effort values elsewhere.",
+          "maxOutputTokens": 4096,
+          "temperature": 0.3
+        }
+      },
+      "credentials": {
+        "googlePalmApi": {
+          "id": "9XbuPpyjkgruRxaw",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "abb56ad3-0a17-4ca9-9837-b6ae3cb40db6",
+      "name": "Build Report",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1344,
+        192
+      ],
+      "parameters": {
+        "jsCode": "\nconst item = $input.first().json;\n\n// Robustly obtain the raw model text across possible response shapes\nlet raw = '';\nif (item.content && Array.isArray(item.content.parts) && item.content.parts[0]) {\n  raw = item.content.parts[0].text || '';\n} else if (typeof item.content === 'string') {\n  raw = item.content;\n} else if (typeof item.text === 'string') {\n  raw = item.text;\n} else if (item.output !== undefined) {\n  raw = typeof item.output === 'string' ? item.output : JSON.stringify(item.output);\n} else if (item.message && typeof item.message.content === 'string') {\n  raw = item.message.content;\n} else {\n  raw = JSON.stringify(item);\n}\n\n// Strip markdown code fences if present\nraw = raw.replace(/```json/gi, '').replace(/```/g, '').trim();\n\n// Parse JSON (with fallback to the first {...} block)\nlet data = {};\ntry {\n  data = JSON.parse(raw);\n} catch (e) {\n  const m = raw.match(/\\{[\\s\\S]*\\}/);\n  if (m) {\n    try { data = JSON.parse(m[0]); } catch (e2) { data = {}; }\n  }\n}\n\nconst get = (k, d) => (data[k] !== undefined && data[k] !== null && data[k] !== '') ? data[k] : (d !== undefined ? d : '');\nconst arr = (k) => Array.isArray(data[k]) ? data[k] : [];\nconst strengths = arr('strengths');\nconst gaps = arr('gaps');\nconst missing = arr('missing');\n\n// Extract and validate the candidate email\nconst emailRe = /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}/;\nlet finalEmail = '';\nconst declared = String(get('candidate_email', '')).trim();\nlet em = declared.match(emailRe);\nif (em) {\n  finalEmail = em[0];\n} else {\n  // Fallback: scan the original resume content for an email\n  const resumeText = $('Get Resume Content').item.json.content || '';\n  const em2 = String(resumeText).match(emailRe);\n  if (em2) finalEmail = em2[0];\n}\nconst emailFound = !!finalEmail;\n\nconst candidateName = get('candidate_name', 'Candidate');\n\nconst template = '<div style=\"font-family: Arial, sans-serif; line-height: 1.6; color: #333; max-width: 600px; margin: 0 auto; padding: 20px;\"><div style=\"background-color: #f8f9fa; padding: 15px; border-radius: 5px; margin-bottom: 20px;\"><h2 style=\"color: #2c3e50; margin-top: 0;\">Resume Evaluation Report - Content Lead Position</h2><p>Dear [candidate_name],</p><p>Thank you for submitting your resume for the Content Lead role. We have evaluated your resume based on our four core competency areas.</p></div><div style=\"margin-bottom: 25px;\"><h3 style=\"color: #2c3e50; border-bottom: 2px solid #3498db; padding-bottom: 5px;\">Candidate Information</h3><div style=\"background-color: #f8f9fa; padding: 10px; margin: 5px 0; border-left: 4px solid #3498db;\"><strong>Name:</strong> [candidate_name]<br><strong>Email:</strong> [candidate_email]<br><strong>Role Specialization:</strong> [role_specialization]</div></div><div style=\"margin-bottom: 25px;\"><h3 style=\"color: #2c3e50; border-bottom: 2px solid #3498db; padding-bottom: 5px;\">Evaluation Scores</h3><div style=\"background-color: #f8f9fa; padding: 10px; margin: 5px 0; border-left: 4px solid #3498db;\"><strong>Relevant Tech Experience: [tech_score]/30</strong><div style=\"font-style: italic; color: #666; margin-top: 5px; font-size: 14px;\">Evidence: [tech_evidence]</div></div><div style=\"background-color: #f8f9fa; padding: 10px; margin: 5px 0; border-left: 4px solid #3498db;\"><strong>Content Curation Experience: [content_score]/30</strong><div style=\"font-style: italic; color: #666; margin-top: 5px; font-size: 14px;\">Evidence: [content_evidence]</div></div><div style=\"background-color: #f8f9fa; padding: 10px; margin: 5px 0; border-left: 4px solid #3498db;\"><strong>Project Building: [project_score]/20</strong><div style=\"font-style: italic; color: #666; margin-top: 5px; font-size: 14px;\">Evidence: [project_evidence]</div></div><div style=\"background-color: #f8f9fa; padding: 10px; margin: 5px 0; border-left: 4px solid #3498db;\"><strong>Team Leading Experience: [team_score]/20</strong><div style=\"font-style: italic; color: #666; margin-top: 5px; font-size: 14px;\">Evidence: [team_evidence]</div></div><div style=\"background-color: #e8f5e9; padding: 15px; border: 2px solid #4caf50; border-radius: 5px; text-align: center; margin-top: 15px;\"><strong style=\"font-size: 18px;\">Total Score: [total_score]/100</strong><br><strong style=\"font-size: 18px; color: #4caf50;\">Recommendation: [recommendation]</strong></div></div><div style=\"margin-bottom: 25px;\"><h3 style=\"color: #2c3e50; border-bottom: 2px solid #3498db; padding-bottom: 5px;\">Objective Remarks</h3><p>[objective_remarks]</p></div><div style=\"margin-bottom: 25px;\"><h3 style=\"color: #2c3e50; border-bottom: 2px solid #3498db; padding-bottom: 5px;\">Top 3 Strengths</h3><div style=\"margin: 8px 0; padding-left: 10px;\">&bull; [strength1]</div><div style=\"margin: 8px 0; padding-left: 10px;\">&bull; [strength2]</div><div style=\"margin: 8px 0; padding-left: 10px;\">&bull; [strength3]</div></div><div style=\"margin-bottom: 25px;\"><h3 style=\"color: #2c3e50; border-bottom: 2px solid #3498db; padding-bottom: 5px;\">Key Gaps / Concerns</h3><div style=\"margin: 8px 0; padding-left: 10px;\">&bull; [gap1]</div><div style=\"margin: 8px 0; padding-left: 10px;\">&bull; [gap2]</div><div style=\"margin: 8px 0; padding-left: 10px;\">&bull; [gap3]</div></div><div style=\"margin-bottom: 25px;\"><h3 style=\"color: #2c3e50; border-bottom: 2px solid #3498db; padding-bottom: 5px;\">Missing / Unclear Information</h3><div style=\"margin: 8px 0; padding-left: 10px;\">&bull; [missing1]</div><div style=\"margin: 8px 0; padding-left: 10px;\">&bull; [missing2]</div><div style=\"margin: 8px 0; padding-left: 10px;\">&bull; [missing3]</div></div><div style=\"background-color: #f8f9fa; padding: 15px; border-radius: 5px; text-align: center; margin-top: 30px;\"><p>We appreciate your interest in joining our team. If you have any questions about this evaluation, please feel free to reach out.</p><p><strong>Best regards,<br>NxtWave EdTech Hiring Team</strong></p></div></div>';\n\nconst html = template\n  .replace(/\\[candidate_name\\]/g, candidateName)\n  .replace(/\\[candidate_email\\]/g, finalEmail || 'N/A')\n  .replace(/\\[role_specialization\\]/g, get('role_specialization', 'N/A'))\n  .replace(/\\[tech_score\\]/g, get('tech_score', '0'))\n  .replace(/\\[tech_evidence\\]/g, get('tech_evidence', 'N/A'))\n  .replace(/\\[content_score\\]/g, get('content_score', '0'))\n  .replace(/\\[content_evidence\\]/g, get('content_evidence', 'N/A'))\n  .replace(/\\[project_score\\]/g, get('project_score', '0'))\n  .replace(/\\[project_evidence\\]/g, get('project_evidence', 'N/A'))\n  .replace(/\\[team_score\\]/g, get('team_score', '0'))\n  .replace(/\\[team_evidence\\]/g, get('team_evidence', 'N/A'))\n  .replace(/\\[total_score\\]/g, get('total_score', '0'))\n  .replace(/\\[recommendation\\]/g, get('recommendation', 'N/A'))\n  .replace(/\\[objective_remarks\\]/g, get('objective_remarks', 'N/A'))\n  .replace(/\\[strength1\\]/g, strengths[0] || 'N/A')\n  .replace(/\\[strength2\\]/g, strengths[1] || 'N/A')\n  .replace(/\\[strength3\\]/g, strengths[2] || 'N/A')\n  .replace(/\\[gap1\\]/g, gaps[0] || 'N/A')\n  .replace(/\\[gap2\\]/g, gaps[1] || 'N/A')\n  .replace(/\\[gap3\\]/g, gaps[2] || 'N/A')\n  .replace(/\\[missing1\\]/g, missing[0] || 'N/A')\n  .replace(/\\[missing2\\]/g, missing[1] || 'N/A')\n  .replace(/\\[missing3\\]/g, missing[2] || 'N/A');\n\nreturn [{\n  json: {\n    html,\n    candidateEmail: finalEmail,\n    candidateName,\n    totalScore: get('total_score', '0'),\n    recommendation: get('recommendation', 'N/A'),\n    emailFound,\n  },\n}];\n"
+      }
+    },
+    {
+      "id": "ec695f56-e8de-47c9-939e-4bbfa9a94553",
+      "name": "Email Found?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1568,
+        192
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "found",
+              "leftValue": "={{ $json.emailFound }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "87d580fc-007b-438c-b377-25e788bd3f31",
+      "name": "Send Report Email",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        1792,
+        96
+      ],
+      "parameters": {
+        "sendTo": "={{ $json.candidateEmail }}",
+        "subject": "AI Resume Analysis Report",
+        "message": "={{ $json.html }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "Pre4iik7YvBRzr1G",
+          "name": "Gmail account"
+        }
+      },
+      "webhookId": "5441550f-7206-47ad-a44c-e742b02ca605",
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "d2540ef4-f93a-44f2-a36f-e6ab683529ab",
+      "name": "Send Confirmation",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        2016,
+        0
+      ],
+      "parameters": {
+        "chatId": "={{ $('Parse User Message').item.json.chatId }}",
+        "text": "=Resume analysis complete. ATS Score: {{ $json.totalScore }}/100 | Recommendation: {{ $json.recommendation }}. The full report has been emailed to {{ $json.candidateEmail }}.",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "xUdTzosfSmA3HAI6",
+          "name": "Telegram account"
+        }
+      },
+      "webhookId": "90e3f2d1-74dc-4d5d-969e-671d7491bd71"
+    },
+    {
+      "id": "b502c2d8-cd1e-430f-a6fe-c48c382be5ad",
+      "name": "Send Gmail Error",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        2016,
+        192
+      ],
+      "parameters": {
+        "chatId": "={{ $('Parse User Message').item.json.chatId }}",
+        "text": "The report was generated but could not be emailed (mail sending failed). Please check the Gmail connection and try again.",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "xUdTzosfSmA3HAI6",
+          "name": "Telegram account"
+        }
+      },
+      "webhookId": "49101e67-36be-4966-9fad-8cc00f7921e5"
+    },
+    {
+      "id": "c5731c07-8dc4-45ee-8206-4c322e125865",
+      "name": "Send Missing Email Error",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1792,
+        288
+      ],
+      "parameters": {
+        "chatId": "={{ $('Parse User Message').item.json.chatId }}",
+        "text": "The analysis is complete, but no email address could be found in the resume, so the report could not be delivered. Please ensure the resume includes a contact email.",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "xUdTzosfSmA3HAI6",
+          "name": "Telegram account"
+        }
+      },
+      "webhookId": "b73da51a-4dd0-4b9a-a83d-c778564dbf86"
+    },
+    {
+      "id": "59150743-08a5-4e5d-afd7-a34a1d0e5bbe",
+      "name": "Send AI Error",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1344,
+        384
+      ],
+      "parameters": {
+        "chatId": "={{ $('Parse User Message').item.json.chatId }}",
+        "text": "The AI analysis service is currently unavailable or failed to process the resume. Please try again in a few minutes.",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "xUdTzosfSmA3HAI6",
+          "name": "Telegram account"
+        }
+      },
+      "webhookId": "8c435f85-1fa4-49ca-980d-030a80a0a69d"
+    },
+    {
+      "id": "430989d8-0c29-45a5-bbce-b9ac841e0559",
+      "name": "Send Empty Resume Error",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1120,
+        480
+      ],
+      "parameters": {
+        "chatId": "={{ $('Parse User Message').item.json.chatId }}",
+        "text": "The resume document appears to be empty. Please send a Google Docs link that contains the resume text.",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "xUdTzosfSmA3HAI6",
+          "name": "Telegram account"
+        }
+      },
+      "webhookId": "be2401c9-9c22-4a99-a0b7-72c943d2423b"
+    },
+    {
+      "id": "5601830a-48aa-4149-871b-7604691144a1",
+      "name": "Send Docs Error",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        896,
+        576
+      ],
+      "parameters": {
+        "chatId": "={{ $('Parse User Message').item.json.chatId }}",
+        "text": "Could not read the Google Docs resume. Please make sure the link is correct and the document is shared with the connected Google account, then try again.",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "xUdTzosfSmA3HAI6",
+          "name": "Telegram account"
+        }
+      },
+      "webhookId": "743e6fba-fee0-4af3-9d30-667e3219c333"
+    }
+  ],
+  "connections": {
+    "Telegram Trigger": {
+      "main": [
+        [
+          {
+            "node": "Parse User Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse User Message": {
+      "main": [
+        [
+          {
+            "node": "Input Valid?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Input Valid?": {
+      "main": [
+        [
+          {
+            "node": "Get Resume Content",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send Input Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Resume Content": {
+      "main": [
+        [
+          {
+            "node": "Resume Has Content?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send Docs Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Resume Has Content?": {
+      "main": [
+        [
+          {
+            "node": "Gemini Resume Analyzer",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send Empty Resume Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini Resume Analyzer": {
+      "main": [
+        [
+          {
+            "node": "Build Report",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send AI Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Report": {
+      "main": [
+        [
+          {
+            "node": "Email Found?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Email Found?": {
+      "main": [
+        [
+          {
+            "node": "Send Report Email",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send Missing Email Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Report Email": {
+      "main": [
+        [
+          {
+            "node": "Send Confirmation",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send Gmail Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "staticData": null,
+  "pinData": {},
+  "triggerCount": 1,
+  "meta": null
+}

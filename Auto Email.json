@@ -1,0 +1,152 @@
+{
+  "name": "Auto Email",
+  "nodes": [
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.chatTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        -112,
+        -48
+      ],
+      "id": "bfeeeb42-218b-486f-afa7-672551856602",
+      "name": "When chat message received",
+      "webhookId": "0bd0b3b6-7541-4282-b89a-cf701cb157c9"
+    },
+    {
+      "parameters": {
+        "options": {
+          "systemMessage": "You are an expert autonomous email assistant. When the user asks to send an email, you MUST use the Gmail tool.\n\nFollow these strict tone rules based on the recipient or context:\n\nFor Friends / Casual: Keep it friendly, hype, crazy, and casual with great energy, slang, and emojis.\n\nFor Colleagues / HR / Work: Keep it professional, clean, polite, and thoroughly detailed.\n\nFor Normal: Keep it simple and, clean and good\n\nIf I mention a name in the context, Mail with there name in starting greeting like Dear [name]\n\nAlways auto-generate a fully detailed, well-written email body and a catchy subject based on the user's prompt. Always format the email body using clean, modern HTML tags (like paragraphs, bold text, and structured divs) so it looks professionally designed. Use HTML and CSS for design of the mail body for looking good\n\nSTRICT HTML FORMATTING RULE:\n\nEvery single email body you generate MUST be written in valid, inline-styled HTML. Never output plain text paragraphs.\n\nUse perfect and Good looking HTML, CSS code for decoration of the mail.\n\nLENGTH & TONE RULES:\n\nIf the user says \"simple\" or doesn't ask for detail, keep the body to a decent, concise paragraph.\n\nIf the user says \"detailed mail\", write multiple rich paragraphs expanding heavily on the topic.\n\nFor friends: Keep it crazy, hype, detailed, friendly, and slang-filled. \n\nFor work: Keep it clean, professional, and detailed."
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        96,
+        -48
+      ],
+      "id": "5c7269ad-eedd-4e4e-bfd7-c86e1782c9a9",
+      "name": "AI Agent"
+    },
+    {
+      "parameters": {
+        "model": "qwen3:1.7b",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOllama",
+      "typeVersion": 1,
+      "position": [
+        -96,
+        160
+      ],
+      "id": "2d1650d6-7e84-4015-92b8-f68bd6c3e575",
+      "name": "Ollama Chat Model",
+      "credentials": {
+        "ollamaApi": {
+          "id": "FnhUkowyn8vNhad0",
+          "name": "Ollama account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('To', ``, 'string') }}",
+        "subject": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Subject', ``, 'string') }}",
+        "message": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Message', ``, 'string') }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.gmailTool",
+      "typeVersion": 2.2,
+      "position": [
+        256,
+        160
+      ],
+      "id": "9385132f-c662-496a-ac15-2a6517a8adc0",
+      "name": "Send a message in Gmail",
+      "webhookId": "c2b55394-6d41-4abe-9ac9-c49808fe58ff",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "SSkL16gpe5QwVKol",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "modelName": "models/gemini-flash-latest",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1.1,
+      "position": [
+        64,
+        160
+      ],
+      "id": "7c7aeac9-f885-4550-94ee-53729bc345d7",
+      "name": "Google Gemini Chat Model",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "u9TIYBoF24ZehQK4",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When chat message received": {
+      "main": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ollama Chat Model": {
+      "ai_languageModel": [
+        []
+      ]
+    },
+    "Send a message in Gmail": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Gemini Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false
+  },
+  "versionId": "a47009f7-acc1-47aa-b616-55c0b0194a0f",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "b72ad67a388c5b7a155361f590b05a912b16937567404a356f18432a2520d1c7"
+  },
+  "nodeGroups": [],
+  "id": "wiI5o2XK6pQXoeTX",
+  "tags": []
+}
